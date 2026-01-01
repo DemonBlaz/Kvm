@@ -1,0 +1,47 @@
+#!/bin/bash
+
+# Ensure the script is run as root
+if [[ $EUID -ne 0 ]]; then
+   echo "This script must be run as root"
+   exit 1
+fi
+
+echo "--- Setting Hostname to pve ---"
+hostnamectl set-hostname pve
+# Update /etc/hosts to prevent sudo lag/errors
+sed -i "s/127.0.1.1.*/127.0.1.1 pve/g" /etc/hosts
+
+echo "--- Updating System and Installing Dependencies ---"
+apt update && apt upgrade -y
+apt install -y apt-transport-https ca-certificates curl software-properties-common gnupg lsb-release cpu-checker
+
+echo "--- Installing KVM and Virtualization Tools ---"
+apt install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils virtinst
+
+# Enable and start virtualization service
+systemctl enable --now libvirtd
+
+echo "--- Installing Docker Engine ---"
+mkdir -p /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/$(. /etc/os-release; echo "$ID")/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/$(. /etc/os-release; echo "$ID") \
+  $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+apt update
+apt install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+
+echo "--- Finalizing Configuration ---"
+# Ensure user groups are set
+usermod -aG docker $USER
+usermod -aG libvirt $USER
+
+echo "--- Verification ---"
+docker --version
+kvm-ok
+
+echo "--------------------------------------------------------"
+echo "Setup Complete! The hostname is now 'pve'."
+echo "Please type 'exec bash' or REBOOT to see 'root@pve'."
+echo "--------------------------------------------------------"
